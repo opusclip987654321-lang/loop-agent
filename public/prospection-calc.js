@@ -29,9 +29,14 @@
   function totals(rows) {
     const out = { rows: rows.length };
     for (const s of STEPS) out[s.key] = sumStep(rows, s.key);
+    // MP envoyés des seules lignes où les positives sont connues : base du taux, pour ne pas
+    // diviser des positives partielles par tous les envois du mois.
+    out.sentMeasured = sumStep(rows.filter((r) => isNum(r.positives)), 'sent');
     return out;
   }
   // Taux en % (une décimale) ; null si une des deux valeurs manque ou si la base est 0.
+  // Taux de positives d'un total (voir sentMeasured).
+  const positiveRate = (t) => rate(t.positives, t.sentMeasured);
   function rate(part, base) {
     if (!isNum(part) || !isNum(base) || base <= 0) return null;
     return Math.round((part / base) * 1000) / 10;
@@ -55,6 +60,15 @@
     }
     return out.sort((a, b) => b.date.localeCompare(a.date) || NETWORKS.indexOf(a.network) - NETWORKS.indexOf(b.network));
   }
+  // Une ligne par mois et par réseau (clé AAAA-MM), du plus récent au plus ancien (demande de Walid du 18/12).
+  function byMonthNetwork(rows) {
+    const out = [];
+    for (const [k, list] of groupBy(rows, (r) => String(r.date).slice(0, 7) + '|' + r.network)) {
+      const [month, network] = k.split('|');
+      out.push({ month, network, days: new Set(list.map((r) => r.date)).size, ...totals(list) });
+    }
+    return out.sort((a, b) => b.month.localeCompare(a.month) || NETWORKS.indexOf(a.network) - NETWORKS.indexOf(b.network));
+  }
   // Une ligne par réseau et par texte testé (hors « tous »), sur les lignes données.
   function byText(rows) {
     const out = [];
@@ -73,5 +87,5 @@
     return out;
   }
 
-  root.LAProspection = { STEPS, NETWORKS, NETWORK_LABELS, ALL_TEXTS, totals, rate, byDayNetwork, byText, byNetworkForPeriod, sumStep };
+  root.LAProspection = { STEPS, NETWORKS, NETWORK_LABELS, ALL_TEXTS, totals, rate, positiveRate, byDayNetwork, byMonthNetwork, byText, byNetworkForPeriod, sumStep };
 })(typeof window !== 'undefined' ? window : globalThis);
