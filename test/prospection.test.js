@@ -90,6 +90,16 @@ test('prospection : calculs (sommes, taux, regroupements)', () => {
   assert.equal(texts.length, 2, '« tous » n’est pas un texte testé');
   assert.equal(texts[0].text, 'D1');
 
+  const months = LP.byMonthNetwork([...rows, { date: '2025-12-30', network: 'instagram', text: 'D1', sent: 5, replies: null, positives: null, links: null, clicks: null, paid: null }]);
+  assert.equal(months.length, 3);
+  assert.equal(months[0].month, '2026-01');
+  assert.equal(months.find((m) => m.month === '2026-01' && m.network === 'instagram').sent, 50);
+  assert.equal(months.find((m) => m.month === '2026-01' && m.network === 'instagram').days, 1);
+  assert.equal(months[2].positives, null, 'mois sans réponse mesurée : null');
+  assert.equal(LP.positiveRate(months[2]), null);
+  const partial = LP.totals([{ sent: 100, positives: null }, { sent: 50, positives: 5 }]);
+  assert.equal(LP.positiveRate(partial), 10, 'le taux ne compte que les jours où les positives sont connues');
+
   const week = LP.byNetworkForPeriod(rows, globalThis.LAPeriodes.periodKey('2026-01-06', 'semaine'), 'semaine');
   assert.equal(week.instagram.sent, 50);
   assert.equal(week.facebook.positives, 2);
