@@ -245,6 +245,8 @@
       await loadScript('/agenda.js');
       await loadScript('/charges-calc.js');
       await loadScript('/charges.js');
+      await loadScript('/prospection-calc.js');
+      await loadScript('/prospection.js');
       setStatus('Enregistré', 'green');
     } catch (e) {
       const main = document.getElementById('main');
