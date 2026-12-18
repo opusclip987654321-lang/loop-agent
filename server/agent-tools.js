@@ -22,6 +22,7 @@ import { pourAgent as archivePourAgent } from './archive-notion.js';
 import { pourAgent as searchConsolePourAgent } from './releve-search-console.js';
 import '../public/periodes.js';
 import '../public/charges-calc.js';
+import '../public/prospection-calc.js';
 
 const P = globalThis.LAPeriodes;
 const KPI_AGG = ['somme', 'dernier'];
@@ -159,6 +160,25 @@ function agendaView(doc) {
 // Onglet Suivi des charges (demande de Walid du 11/11/2026) : pour chaque copropriété, appels
 // de fonds, paiements, frais ajoutés et soldes annoncés, mois par mois, avec les incohérences.
 // Calculs partagés avec le site : public/charges-calc.js.
+// Onglet Prospection communauté (demande de Walid du 18/12/2026) : le parcours des MP de
+// prospection, jour par jour et réseau par réseau (voir public/prospection-calc.js).
+const LP = globalThis.LAProspection;
+function prospectionView(doc) {
+  const list = Array.isArray(doc.prospection) ? doc.prospection : [];
+  if (!list.length) return undefined;
+  const [prev, cur] = P.lastKeys('semaine', 2);
+  const fmt = (t) => Object.fromEntries(LP.STEPS.map((s) => [s.arg, t[s.key] === null ? 'indisponible' : t[s.key]]));
+  const perNet = (key) => Object.fromEntries(Object.entries(LP.byNetworkForPeriod(list, key, 'semaine')).map(([n, t]) => [n, fmt(t)]));
+  return {
+    consigne: 'Onglet Prospection communauté : une ligne par jour, réseau et texte, avec le TOTAL DU JOUR de chaque étape (MP envoyés, réponses, positives, lien envoyé, clics, payants). enregistrer_prospection remplace la ligne du même jour, réseau et texte : renvoie le total du jour, pas un ajout. Donnée absente = ne pas la donner (jamais 0). Ne mélange pas une ligne « tous » et des lignes par texte le même jour sur le même réseau.',
+    semaine_en_cours: perNet(cur),
+    semaine_precedente: perNet(prev),
+    derniers_jours: [...list]
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 40)
+      .map((r) => ({ date: r.date, reseau: r.network, texte: r.text, ...fmt(r), note: r.note || undefined })),
+  };
+}
 const LC = globalThis.LACharges;
 export const CHARGE_KINDS = LC.KINDS;
 export const CHARGE_RUBRICS = LC.RUBRICS;
@@ -591,6 +611,7 @@ export function createAgentTools({ db, dataDir, onAgentWrite = () => {}, onToolD
           documents: documentsView(doc),
           frais_evitables: feesView(doc),
           agenda: agendaView(doc),
+          prospection: prospectionView(doc),
           suivi_charges: chargesView(doc),
           bilans_a_ecrire: missingBilans(doc),
           derniers_bilans: (doc.bilans || []).slice(0, 4).map((b) => ({ periode: b.gran + ' ' + b.period, pourquoi: b.why, action_decisive: b.decisive || undefined, par: b.by })),
@@ -1391,6 +1412,56 @@ export function createAgentTools({ db, dataDir, onAgentWrite = () => {}, onToolD
       },
     },
     {
+      name: 'enregistrer_prospection',
+      description:
+        'Note dans l’onglet Prospection communauté le TOTAL DU JOUR d’un réseau (et d’un texte testé si on les compare) : MP de prospection envoyés, réponses reçues, réponses positives, messages avec le lien d’abonnement envoyés, clics sur ce lien (Short.io), nouveaux payants. Une ligne existe une seule fois par jour, réseau et texte : un nouvel appel la met à jour (renvoie le total du jour, pas un ajout). Une étape qu’on ne connaît pas : ne pas la donner (elle s’affiche « ? »), jamais 0 par défaut. Sans « texte », la ligne vaut pour tous les textes du jour ; ne mélange pas les deux le même jour sur le même réseau. Jamais de nom de personne.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projet: { type: 'string' },
+          date: { type: 'string', description: 'AAAA-MM-JJ du jour compté (par défaut aujourd’hui).' },
+          reseau: { type: 'string', enum: LP.NETWORKS },
+          texte: { type: 'string', description: 'Texte ou séquence testé (ex. « D1 », « A », « test C »). Absent = « tous ».' },
+          ...Object.fromEntries(LP.STEPS.map((st) => [st.arg, { type: 'number', description: `${st.label} ce jour-là (total du jour, entier ≥ 0).` }])),
+          note: { type: 'string', description: 'Ce qu’il faut savoir sur ce jour (ex. « Chrome éteint l’après-midi »). Jamais de nom de personne.' },
+          d_ou: { type: 'string', description: 'Source exacte (ex. « stats-jour.csv », « Short.io, lien /fermeture »).' },
+        },
+        required: ['projet', 'reseau', 'd_ou'],
+      },
+      handler(args) {
+        return mutateProject(args.projet, agentName(args), (doc) => {
+          const list = (doc.prospection = Array.isArray(doc.prospection) ? doc.prospection : []);
+          const date = args.date ? String(args.date) : today();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ToolError('« date » doit être au format AAAA-MM-JJ.');
+          const network = oneOf(args.reseau, 'reseau', LP.NETWORKS);
+          const txt = text(args.texte, 'texte', { max: 40, required: false }) || LP.ALL_TEXTS;
+          const source = text(args.d_ou, 'd_ou', { max: 300 });
+          const values = {};
+          for (const st of LP.STEPS) {
+            const v = args[st.arg];
+            if (v === undefined || v === null) continue;
+            const n = num(v, st.arg);
+            if (!(n >= 0) || Math.round(n) !== n) throw new ToolError(`« ${st.arg} » doit être un nombre entier positif ou nul.`);
+            values[st.key] = n;
+          }
+          if (!Object.keys(values).length && !args.note) throw new ToolError('Donne au moins un chiffre (mp_envoyes, reponses, positives, liens_envoyes, clics, payants) ou une note.');
+          let r = list.find((x) => x.date === date && x.network === network && x.text === txt);
+          if (!r) {
+            r = { id: uid('prosp'), date, network, text: txt, addedAt: nowIso() };
+            for (const st of LP.STEPS) r[st.key] = null;
+            list.push(r);
+          }
+          Object.assign(r, values);
+          if (args.note) r.note = text(args.note, 'note', { max: 600 });
+          r.source = source;
+          r.updatedAt = nowIso();
+          r.updatedBy = 'agent';
+          const resume = LP.STEPS.map((st) => `${st.label} ${r[st.key] === null ? '?' : r[st.key]}`).join(', ');
+          return `Prospection ${LP.NETWORK_LABELS[network]} du ${date} (${txt}) notée : ${resume}.`;
+        });
+      },
+    },
+    {
       name: 'enregistrer_agenda',
       description:
         'Note dans l’onglet Agenda du projet une date à ne pas rater : un prélèvement habituel (box, téléphone, énergie, crédit, assurance…) avec le jour du mois où l’argent doit être sur le compte, un virement à faire à la main (ex. syndic), une entrée d’argent repère (aide, salaire), ou un événement (assemblée générale de copropriété, échéance). Mensuel : « jour » = « 20 » ou une fourchette observée « 9-12 » ou « à choisir ». Ponctuel ou annuel : « date » (AAAA-MM-JJ) si elle est connue, sinon « mois » (ex. « février–mars 2027 ») et certitude « supposée ». Montant et date lus sur un relevé, un avis ou un mail, avec la source ; un montant calculé : estimation:true ; jamais inventé. Avec « id » : mettre à jour une ligne existante. Jamais d’IBAN, de numéro de compte ni de mot de passe : « compte » = le nom de la banque seulement.',
@@ -1838,4 +1909,5 @@ export const CONNECTOR_INSTRUCTIONS = `Loop Agent est le tableau de bord des bou
 19. Frais évitables : lire_projet → frais_evitables liste ce que Walid paie alors qu’il pourrait l’éviter (agios, frais d’incident, rejets, saisies, pénalités d’impôts, avocat, recouvrement). Chaque frais de ce genre lu sur un relevé, un avis ou un courrier se note avec enregistrer_frais_evitable (montant lu, source ; un montant calculé ou annoncé : estimation:true ; jamais inventé), une seule fois : mets à jour la ligne existante avec son id. Donne la piste pour ne plus le payer ou le récupérer (comment_eviter) ; une réclamation se propose avec proposer_action, Walid l’envoie lui-même.
 20. Agenda : lire_projet → agenda liste les prélèvements habituels (jour où l’argent doit être sur le compte), les virements à faire à la main, les entrées d’argent repères et les dates à ne pas rater (assemblées générales de copropriété…). Chaque prélèvement récurrent ou date vu sur un relevé, un avis ou un mail se note avec enregistrer_agenda (source ; date déduite : certitude « supposée » ; jamais inventée), une seule fois : mets à jour la ligne avec son id. Un prélèvement plus vu depuis 2 mois passe « à confirmer » ; avant un passage, si le compte risque d’être à découvert, préviens Walid avec demander_a_walid.
 21. Suivi des charges : lire_projet → suivi_charges montre pour chaque copropriété les appels de fonds, les paiements de Walid, les frais ajoutés par le syndic (ou son avocat, son commissaire de justice) et les soldes qu’il annonce, mois par mois, et les alertes (soldes qui se contredisent, paiement non enregistré ou crédité pour un autre montant, frais sans justificatif, répétés ou en double, plus de paiement depuis longtemps). Chaque ligne lue sur un document du syndic ou un relevé se note avec enregistrer_charge (montant lu, source ; jamais inventé), une seule fois : mets à jour la ligne avec son id. Un frais n’est « justifié » qu’avec une pièce qui le fonde. Une alerte rouge se fait expliquer par le syndic : proposer_action avec le brouillon, Walid l’envoie lui-même ; un frais contesté va aussi dans Frais évitables.
+22. Prospection communauté : à la fin de chaque tour de prospection, enregistrer_prospection pour chaque réseau (et chaque texte testé) avec le TOTAL DU JOUR de chaque étape connue : MP envoyés, réponses, positives, lien envoyé, clics sur le lien, payants. Une étape inconnue ne se donne pas (elle s’affiche « ? »), jamais 0 par défaut. lire_projet → prospection montre la semaine en cours et la précédente : cherche l’étape où la personne décroche.
 Jamais de mot de passe, de clé ni de jeton dans ce que tu écris.`;
