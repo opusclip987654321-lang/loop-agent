@@ -26,7 +26,7 @@ function prospMonthBoxes(list) {
   const [prev, cur] = P.lastKeys('mois', 2);
   const now = LPc.byNetworkForPeriod(list, cur, 'mois');
   const before = LPc.byNetworkForPeriod(list, prev, 'mois');
-  const nets = LPc.NETWORKS.filter((n) => now[n] || before[n]);
+  const nets = LPc.NETWORKS.filter((n) => now[n] && typeof now[n].sent === 'number');
   if (!nets.length) return '';
   const diff = (a, b) => {
     if (typeof a !== 'number' || typeof b !== 'number') return '';
