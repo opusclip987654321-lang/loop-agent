@@ -9,7 +9,13 @@
 // Une clé absente = donnée indisponible : l'indicateur n'est pas touché (jamais de 0 inventé).
 // Pour un jour donné, la mesure du relevé remplace celle qu'un agent avait recopiée à la main.
 
+import '../public/chiffres-sponsors-calc.js';
+
 const SOURCE = 'releve-serveur';
+// Onglet Chiffres prospection (demande de Walid du 18/12/2026) : le serveur Impacteur Sponsors joint
+// ses chiffres détaillés (etat.chiffres) ; ils sont gardés tels quels, nombres et codes seulement.
+const LCS = globalThis.LAChiffresSponsors;
+const AVEC_CHIFFRES = new Set(['impacteur-sponsors']);
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
 const CLE = /^[a-z][a-z0-9_]{0,39}$/;
 const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null);
@@ -56,7 +62,8 @@ export function nettoyerProjets(projets) {
     }
     const etat = {};
     for (const [k, v] of Object.entries(p.etat && typeof p.etat === 'object' ? p.etat : {}).slice(0, 30)) if (CLE.test(k) && n(v) !== null) etat[k] = n(v);
-    if (Object.keys(jours).length || Object.keys(etat).length) out[id] = { jours, etat };
+    const chiffres = AVEC_CHIFFRES.has(id) && p.etat && typeof p.etat === 'object' ? LCS.nettoyer(p.etat.chiffres) : null;
+    if (Object.keys(jours).length || Object.keys(etat).length || chiffres) out[id] = chiffres ? { jours, etat, chiffres } : { jours, etat };
   }
   return out;
 }
@@ -84,6 +91,11 @@ export function appliquerProjet(doc, plan, releve, aujourdhui, nowIso) {
     poser(kpi, aujourdhui, Math.round((a / b) * 1000) / 10, regle.note(a, b));
   }
   doc.kpiValues = doc.kpiValues.slice(0, 4000);
+  // Le dernier relevé remplace le précédent : ce sont des totaux du moment, pas des ajouts.
+  if (releve.chiffres) {
+    doc.chiffresProspection = { recu_le: nowIso, origine: plan.origine, ...releve.chiffres };
+    ecrits.push('Chiffres prospection');
+  }
   return ecrits;
 }
 
