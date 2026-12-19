@@ -247,6 +247,8 @@
       await loadScript('/charges.js');
       await loadScript('/prospection-calc.js');
       await loadScript('/prospection.js');
+      await loadScript('/chiffres-sponsors-calc.js');
+      await loadScript('/chiffres-sponsors.js');
       setStatus('Enregistré', 'green');
     } catch (e) {
       const main = document.getElementById('main');

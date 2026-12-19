@@ -23,6 +23,7 @@ import { pourAgent as searchConsolePourAgent } from './releve-search-console.js'
 import '../public/periodes.js';
 import '../public/charges-calc.js';
 import '../public/prospection-calc.js';
+import '../public/chiffres-sponsors-calc.js';
 
 const P = globalThis.LAPeriodes;
 const KPI_AGG = ['somme', 'dernier'];
@@ -216,6 +217,27 @@ function chargesView(doc) {
 }
 const MEMORY_KINDS = ['Réussites', 'Échecs', 'Hypothèses', 'Décisions', 'Règles d’or', 'Hooks efficaces', 'Hooks rejetés', 'Styles visuels / Voix'];
 const TYPES = ['Boucle', 'Ponctuelle'];
+// Onglet Chiffres prospection (Impacteur Sponsors, demande de Walid du 18/12/2026) : chiffres
+// calculés par le serveur sponsors et reçus avec le relevé horaire (voir public/chiffres-sponsors-calc.js).
+function chiffresProspectionView(doc) {
+  const c = doc.chiffresProspection;
+  if (!c || !c.totaux) return undefined;
+  const LC = globalThis.LAChiffresSponsors;
+  const par = (g) => LC.lignes(g).map(({ code, label, ...r }) => ({ groupe: label, ...r }));
+  return {
+    consigne:
+      'Chiffres de toute la prospection sponsors, recalculés chaque heure par le serveur (onglet « Chiffres prospection »). Chaque entreprise contactée est dans une seule case : réponse, STOP, adresse rejetée ou sans réponse. Le sens d’une réponse vient du champ sens_reponse de la fiche, que TU poses en lisant chaque nouvelle réponse humaine (PATCH de l’entreprise) : positive, neutre (accusé, renvoi vers une autre adresse), negative, ou pas_une_reponse (newsletter, ticket, alerte). « a_classer » doit revenir à 0 à chaque tour. Un groupe de moins de 40 contactées est trop petit pour juger.',
+    mis_a_jour: c.recu_le,
+    totaux: c.totaux,
+    moment_reponse: c.moment_reponse,
+    par_type_de_mail: par(c.par_style),
+    par_type_d_entreprise: par(c.par_famille),
+    par_taille: par(c.par_taille),
+    par_prix: par(c.par_variante),
+    dernieres_semaines: Object.fromEntries(Object.entries(c.semaines || {}).sort().slice(-6)),
+  };
+}
+
 const CATEGORIES = ['Site web', 'Application mobile', 'Réseaux sociaux', 'SEO', 'Design', 'Prospection', 'Autre'];
 // Trois façons de juger une action (document de travail §2, décidé le 07/11/2026).
 const OBJ_KINDS = ['chiffre', 'fait_pas_fait', 'a_observer'];
@@ -612,6 +634,7 @@ export function createAgentTools({ db, dataDir, onAgentWrite = () => {}, onToolD
           frais_evitables: feesView(doc),
           agenda: agendaView(doc),
           prospection: prospectionView(doc),
+          chiffres_prospection: chiffresProspectionView(doc),
           suivi_charges: chargesView(doc),
           bilans_a_ecrire: missingBilans(doc),
           derniers_bilans: (doc.bilans || []).slice(0, 4).map((b) => ({ periode: b.gran + ' ' + b.period, pourquoi: b.why, action_decisive: b.decisive || undefined, par: b.by })),
