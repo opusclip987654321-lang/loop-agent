@@ -10,6 +10,10 @@
 
 const PROSP_SLUG = 'prospection';
 const LPc = window.LAProspection;
+// Colonnes affichées : Walid 19/12 « il faut enlever la colonne réponse, la colonne lien envoyé ».
+// Les chiffres restent enregistrés (outil des agents), seulement masqués ici.
+const PROSP_HIDDEN = ['replies', 'links'];
+const PROSP_STEPS = LPc.STEPS.filter((s) => !PROSP_HIDDEN.includes(s.key));
 
 function prospList() {
   return Array.isArray(data.prospection) ? data.prospection.filter((r) => r && r.date && r.network) : [];
@@ -49,10 +53,10 @@ ${diff(t.sent, b.sent)}</div>`;
 // Tableau principal : une ligne par mois et par réseau, le parcours de gauche à droite.
 function prospMonthSection(list) {
   const rows = LPc.byMonthNetwork(list);
-  const head = LPc.STEPS.map((s) => `<th class="r">${esc(s.label)}</th>`).join('');
+  const head = PROSP_STEPS.map((s) => `<th class="r">${esc(s.label)}</th>`).join('');
   const body = rows
     .map((r) => {
-      const cells = LPc.STEPS.map((s) => `<td class="r">${prospNum(r[s.key])}</td>`).join('');
+      const cells = PROSP_STEPS.map((s) => `<td class="r">${prospNum(r[s.key])}</td>`).join('');
       return `<tr><td style="white-space:nowrap">${esc(prospMonth(r.month))}<div class="tiny">${r.days} jour${r.days > 1 ? 's' : ''} de prospection</div></td><td>${esc(prospNet(r.network))}</td>${cells}<td class="r">${prospRate(LPc.positiveRate(r))}</td></tr>`;
     })
     .join('');
@@ -64,16 +68,16 @@ function prospTextSection(list) {
   const months = [...new Set(list.map((r) => String(r.date).slice(0, 7)))].sort().reverse();
   const rows = months.flatMap((m) => LPc.byText(list.filter((r) => String(r.date).startsWith(m))).map((t) => ({ ...t, month: m })));
   if (!rows.length) return '';
-  const head = LPc.STEPS.map((s) => `<th class="r">${esc(s.label)}</th>`).join('');
+  const head = PROSP_STEPS.map((s) => `<th class="r">${esc(s.label)}</th>`).join('');
   const body = rows
-    .map((r) => `<tr><td style="white-space:nowrap">${esc(prospMonth(r.month))}</td><td>${esc(prospNet(r.network))}</td><td><strong>${esc(r.text)}</strong><div class="tiny">${r.days} jour${r.days > 1 ? 's' : ''}</div></td>${LPc.STEPS.map((s) => `<td class="r">${prospNum(r[s.key])}</td>`).join('')}<td class="r">${prospRate(LPc.positiveRate(r))}</td></tr>`)
+    .map((r) => `<tr><td style="white-space:nowrap">${esc(prospMonth(r.month))}</td><td>${esc(prospNet(r.network))}</td><td><strong>${esc(r.text)}</strong><div class="tiny">${r.days} jour${r.days > 1 ? 's' : ''}</div></td>${PROSP_STEPS.map((s) => `<td class="r">${prospNum(r[s.key])}</td>`).join('')}<td class="r">${prospRate(LPc.positiveRate(r))}</td></tr>`)
     .join('');
   return `<section class="tile" style="margin-top:14px"><h2 style="margin-top:0">Par texte testé, mois par mois</h2><div style="overflow-x:auto"><table class="mtbl"><thead><tr><th>Mois</th><th>Réseau</th><th>Texte</th>${head}<th class="r">% positives</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
 }
 
 function prospectionPage() {
   const list = prospList();
-  const head = `<div class="heading"><div><div class="tiny" style="margin-bottom:8px">${esc(projectDef.name.toUpperCase())} / PROSPECTION COMMUNAUTÉ</div><h1>Prospection communauté</h1><p class="intro">Les messages privés envoyés aux abonnés, et ce qu’ils deviennent : réponse, réponse positive, lien d’abonnement envoyé, clic, abonné payant. Les agents remplissent cette page à chaque tour.</p></div></div>`;
+  const head = `<div class="heading"><div><div class="tiny" style="margin-bottom:8px">${esc(projectDef.name.toUpperCase())} / PROSPECTION COMMUNAUTÉ</div><h1>Prospection communauté</h1><p class="intro">Les messages privés envoyés aux abonnés, et ce qu’ils deviennent : réponse positive, clic sur le lien, abonné payant. Les agents remplissent cette page à chaque tour.</p></div></div>`;
   if (!list.length) return `${head}<div class="empty">Pas encore de chiffres de prospection.</div>`;
   return `${head}${prospMonthBoxes(list)}${prospMonthSection(list)}${prospTextSection(list)}`;
 }
