@@ -23,6 +23,7 @@ import { pourAgent as searchConsolePourAgent } from './releve-search-console.js'
 import '../public/periodes.js';
 import '../public/charges-calc.js';
 import '../public/prospection-calc.js';
+import '../public/revenus-calc.js';
 import '../public/chiffres-sponsors-calc.js';
 
 const P = globalThis.LAPeriodes;
@@ -178,6 +179,39 @@ function prospectionView(doc) {
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 40)
       .map((r) => ({ date: r.date, reseau: r.network, texte: r.text, ...fmt(r), note: r.note || undefined })),
+  };
+}
+// Onglet Revenus vidéo (demande de Walid du 19/12/2026) : par semaine, gains TikTok, Facebook,
+// YouTube, vidéos longues, shorts et total (voir public/revenus-calc.js).
+const LRV = globalThis.LARevenusVideo;
+function revenusVideoView(doc) {
+  const list = LRV.sorted(doc.revenusVideo);
+  if (!list.length) return undefined;
+  const v = (x) => (x === null || x === undefined ? 'indisponible' : x);
+  return {
+    consigne: 'Onglet Revenus vidéo : une ligne par semaine (lundi → dimanche), à remplir chaque semaine avec enregistrer_revenus_video dès que le bilan hebdo est connu : gains TikTok, Facebook, YouTube en euros, nombre de vidéos longues (3 min ou plus) et de shorts UNIQUES (même short sur 3 réseaux = 1). Un nouvel appel met à jour la même semaine. Donnée absente = ne pas la donner (jamais 0).',
+    semaines_manquantes_recentes: (() => {
+      const out = [];
+      const have = new Set(list.map((r) => r.week));
+      let w = LRV.weekStart(new Date().toISOString().slice(0, 10));
+      for (let i = 0; i < 6; i++) {
+        w = new Date(+new Date(w + 'T12:00:00Z') - 7 * 86400000).toISOString().slice(0, 10);
+        if (!have.has(w) && w >= list[list.length - 1].week) out.push(w);
+      }
+      return out;
+    })(),
+    semaines: list.slice(0, 26).map((r) => {
+      const t = LRV.total(r);
+      return {
+        semaine_du: r.week,
+        au: LRV.weekEnd(r.week),
+        ...Object.fromEntries(LRV.PLATFORMS.map((p) => [p.arg, v(r[p.key])])),
+        ...Object.fromEntries(LRV.COUNTS.map((c) => [c.arg, v(r[c.key])])),
+        total_eur: v(t.value),
+        total_partiel: t.partial || undefined,
+        note: r.note || undefined,
+      };
+    }),
   };
 }
 const LC = globalThis.LACharges;
@@ -634,6 +668,7 @@ export function createAgentTools({ db, dataDir, onAgentWrite = () => {}, onToolD
           frais_evitables: feesView(doc),
           agenda: agendaView(doc),
           prospection: prospectionView(doc),
+          revenus_video: revenusVideoView(doc),
           chiffres_prospection: chiffresProspectionView(doc),
           suivi_charges: chargesView(doc),
           bilans_a_ecrire: missingBilans(doc),
@@ -1485,6 +1520,61 @@ export function createAgentTools({ db, dataDir, onAgentWrite = () => {}, onToolD
       },
     },
     {
+      name: 'enregistrer_revenus_video',
+      description:
+        'Note dans l’onglet Revenus vidéo ce qu’une SEMAINE (lundi → dimanche) a rapporté : gains TikTok, Facebook et YouTube en euros, nombre de vidéos longues (3 min ou plus) et de shorts UNIQUES publiés (le même short sur 3 réseaux compte pour 1). Une semaine existe une seule fois : un nouvel appel la met à jour (les valeurs non redonnées sont gardées). Une valeur inconnue : ne pas la donner (« ? »), jamais 0 par défaut. total_eur seulement si le bilan ne donne que le total sans le détail par plateforme. Montants lus (bilan, tableau de bord), jamais inventés.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projet: { type: 'string' },
+          semaine: { type: 'string', description: 'AAAA-MM-JJ d’un jour de la semaine (ramené au lundi).' },
+          ...Object.fromEntries(LRV.PLATFORMS.map((p) => [p.arg, { type: 'number', description: `Gains ${p.label} de la semaine, en euros.` }])),
+          total_eur: { type: 'number', description: 'Seulement si le détail par plateforme est inconnu : total de la semaine lu dans le bilan.' },
+          ...Object.fromEntries(LRV.COUNTS.map((c) => [c.arg, { type: 'number', description: `${c.label} publiés cette semaine (entier ≥ 0).` }])),
+          note: { type: 'string', description: 'Ce qu’il faut savoir (ex. « dimanche manquant pour YouTube »).' },
+          d_ou: { type: 'string', description: 'Source exacte (ex. « bilan Telegram du lundi 14/12 »).' },
+        },
+        required: ['projet', 'semaine', 'd_ou'],
+      },
+      handler(args) {
+        return mutateProject(args.projet, agentName(args), (doc) => {
+          const list = (doc.revenusVideo = Array.isArray(doc.revenusVideo) ? doc.revenusVideo : []);
+          const day = String(args.semaine || '');
+          const week = /^\d{4}-\d{2}-\d{2}$/.test(day) ? LRV.weekStart(day) : null;
+          if (!week) throw new ToolError('« semaine » doit être une date AAAA-MM-JJ.');
+          const source = text(args.d_ou, 'd_ou', { max: 300 });
+          const values = {};
+          for (const p of [...LRV.PLATFORMS, { key: 'total', arg: 'total_eur' }]) {
+            const n = num(args[p.arg], p.arg, { required: false });
+            if (n === undefined) continue;
+            if (!(n >= 0)) throw new ToolError(`« ${p.arg} » doit être un montant positif ou nul.`);
+            values[p.key] = Math.round(n * 100) / 100;
+          }
+          for (const c of LRV.COUNTS) {
+            const n = num(args[c.arg], c.arg, { required: false });
+            if (n === undefined) continue;
+            if (!(n >= 0) || Math.round(n) !== n) throw new ToolError(`« ${c.arg} » doit être un nombre entier positif ou nul.`);
+            values[c.key] = n;
+          }
+          if (!Object.keys(values).length && !args.note) throw new ToolError('Donne au moins un chiffre (tiktok_eur, facebook_eur, youtube_eur, total_eur, videos_longues, shorts) ou une note.');
+          let r = list.find((x) => x.week === week);
+          if (!r) {
+            r = { id: uid('rev'), week, addedAt: nowIso() };
+            for (const k of ['tiktok', 'facebook', 'youtube', 'total', 'longues', 'shorts']) r[k] = null;
+            list.push(r);
+          }
+          Object.assign(r, values);
+          if (args.note) r.note = text(args.note, 'note', { max: 600 });
+          r.source = source;
+          r.updatedAt = nowIso();
+          r.updatedBy = 'agent';
+          const t = LRV.total(r);
+          const f = (x) => (x === null ? '?' : x);
+          return `Revenus vidéo de la semaine du ${week} notés : TikTok ${f(r.tiktok)} €, Facebook ${f(r.facebook)} €, YouTube ${f(r.youtube)} €, longues ${f(r.longues)}, shorts ${f(r.shorts)}, total ${f(t.value)} €${t.partial ? ' (partiel)' : ''}.`;
+        });
+      },
+    },
+    {
       name: 'enregistrer_agenda',
       description:
         'Note dans l’onglet Agenda du projet une date à ne pas rater : un prélèvement habituel (box, téléphone, énergie, crédit, assurance…) avec le jour du mois où l’argent doit être sur le compte, un virement à faire à la main (ex. syndic), une entrée d’argent repère (aide, salaire), ou un événement (assemblée générale de copropriété, échéance). Mensuel : « jour » = « 20 » ou une fourchette observée « 9-12 » ou « à choisir ». Ponctuel ou annuel : « date » (AAAA-MM-JJ) si elle est connue, sinon « mois » (ex. « février–mars 2027 ») et certitude « supposée ». Montant et date lus sur un relevé, un avis ou un mail, avec la source ; un montant calculé : estimation:true ; jamais inventé. Avec « id » : mettre à jour une ligne existante. Jamais d’IBAN, de numéro de compte ni de mot de passe : « compte » = le nom de la banque seulement.',
@@ -1933,4 +2023,5 @@ export const CONNECTOR_INSTRUCTIONS = `Loop Agent est le tableau de bord des bou
 20. Agenda : lire_projet → agenda liste les prélèvements habituels (jour où l’argent doit être sur le compte), les virements à faire à la main, les entrées d’argent repères et les dates à ne pas rater (assemblées générales de copropriété…). Chaque prélèvement récurrent ou date vu sur un relevé, un avis ou un mail se note avec enregistrer_agenda (source ; date déduite : certitude « supposée » ; jamais inventée), une seule fois : mets à jour la ligne avec son id. Un prélèvement plus vu depuis 2 mois passe « à confirmer » ; avant un passage, si le compte risque d’être à découvert, préviens Walid avec demander_a_walid.
 21. Suivi des charges : lire_projet → suivi_charges montre pour chaque copropriété les appels de fonds, les paiements de Walid, les frais ajoutés par le syndic (ou son avocat, son commissaire de justice) et les soldes qu’il annonce, mois par mois, et les alertes (soldes qui se contredisent, paiement non enregistré ou crédité pour un autre montant, frais sans justificatif, répétés ou en double, plus de paiement depuis longtemps). Chaque ligne lue sur un document du syndic ou un relevé se note avec enregistrer_charge (montant lu, source ; jamais inventé), une seule fois : mets à jour la ligne avec son id. Un frais n’est « justifié » qu’avec une pièce qui le fonde. Une alerte rouge se fait expliquer par le syndic : proposer_action avec le brouillon, Walid l’envoie lui-même ; un frais contesté va aussi dans Frais évitables.
 22. Prospection communauté : à la fin de chaque tour de prospection, enregistrer_prospection pour chaque réseau (et chaque texte testé) avec le TOTAL DU JOUR de chaque étape connue : MP envoyés, réponses, positives, lien envoyé, clics sur le lien, payants. Une étape inconnue ne se donne pas (elle s’affiche « ? »), jamais 0 par défaut. lire_projet → prospection montre la semaine en cours et la précédente : cherche l’étape où la personne décroche.
+23. Revenus vidéo : chaque semaine, dès que le bilan hebdo des revenus vidéo est connu, enregistrer_revenus_video pour la semaine écoulée (gains TikTok, Facebook, YouTube, vidéos longues, shorts uniques). lire_projet → revenus_video → semaines_manquantes_recentes dit ce qui manque.
 Jamais de mot de passe, de clé ni de jeton dans ce que tu écris.`;
