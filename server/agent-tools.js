@@ -1836,7 +1836,7 @@ export function createAgentTools({ db, dataDir, onAgentWrite = () => {}, onToolD
     {
       name: 'ecrire_export_riz',
       description:
-        'Remplace le texte d’un secteur de l’onglet Export riz. Secteurs, dans l’ordre choisi par Walid : fournisseurs (usines, contacts, mails envoyés et réponses, alertes), prix (prix d’achat FOB par pays et type, marges), produit (types de riz, qualités, certificats), transport (fret, ports, conteneurs, délais), pays (marchés et taxes Cameroun, Gabon, France). Lis d’abord lire_export_riz : le contenu remplace tout le secteur. Texte en Markdown simple (titres ###, listes -, tableaux |, **gras**). Un chiffre calculé ou supposé s’écrit « hypothèse » ; jamais de chiffre inventé. Jamais de mot de passe, clé, jeton ni donnée bancaire.',
+        'Remplace le texte d’un secteur de l’onglet Export riz. Secteurs, dans l’ordre choisi par Walid : fournisseurs (usines, contacts, mails envoyés et réponses, alertes), prix (prix d’achat FOB par pays et type, marges), produit (types de riz, qualités, certificats), transport (fret, ports, conteneurs, délais), pays (pays d’achat Vietnam, Thaïlande, Cambodge, Laos, puis pays de vente Cameroun, Gabon, France). Lis d’abord lire_export_riz : le contenu remplace tout le secteur. Texte en Markdown simple (titres ###, listes -, tableaux |, **gras**). Un chiffre calculé ou supposé s’écrit « hypothèse » ; jamais de chiffre inventé. Jamais de mot de passe, clé, jeton ni donnée bancaire.',
       inputSchema: {
         type: 'object',
         properties: {

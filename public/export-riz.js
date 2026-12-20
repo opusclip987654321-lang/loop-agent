@@ -15,7 +15,7 @@ const RIZ_SECTORS = [
   { id: 'prix', title: 'Prix', icon: '💲', hint: 'Prix d’achat (FOB) par pays et par type de riz, marges.' },
   { id: 'produit', title: 'Produit', icon: '🌾', hint: 'Types de riz, qualités, ce que veulent les acheteurs, certificats.' },
   { id: 'transport', title: 'Transport', icon: '🚢', hint: 'Fret, ports, conteneurs, délais, rendu Douala et Gabon.' },
-  { id: 'pays', title: 'Pays', icon: '🌍', hint: 'Marchés et taxes : Cameroun, Gabon, France.' },
+  { id: 'pays', title: 'Pays', icon: '🌍', hint: 'Pays d’achat (Vietnam, Thaïlande, Cambodge, Laos) et pays de vente (Cameroun, Gabon, France).' },
 ];
 let rizSector = RIZ_SECTORS[0].id;
 
