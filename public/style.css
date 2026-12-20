@@ -966,3 +966,36 @@ button.saved {
   border-color: #6fcf8f;
   color: #6fcf8f;
 }
+
+/* Onglet Export riz */
+.riz-tabs button {
+  white-space: nowrap;
+}
+.riz-body {
+  margin-top: 12px;
+  line-height: 1.55;
+}
+.riz-body .riz-h {
+  margin: 22px 0 6px;
+  color: var(--gold);
+}
+.riz-body ul,
+.riz-body ol {
+  padding-left: 22px;
+}
+.riz-body .riz-table {
+  min-width: 0;
+}
+.riz-body .riz-table td,
+.riz-body .riz-table th {
+  vertical-align: top;
+  padding: 8px 10px;
+}
+.riz-body a {
+  color: var(--gold);
+}
+.riz-hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 18px 0;
+}

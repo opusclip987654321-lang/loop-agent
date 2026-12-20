@@ -243,6 +243,7 @@
       await loadScript('/documents.js');
       await loadScript('/frais.js');
       await loadScript('/agenda.js');
+      await loadScript('/export-riz.js');
       await loadScript('/charges-calc.js');
       await loadScript('/charges.js');
       await loadScript('/prospection-calc.js');
