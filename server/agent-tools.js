@@ -112,6 +112,10 @@ function feesView(doc) {
 export const RIZ_SECTEURS = ['fournisseurs', 'prix', 'produit', 'transport', 'pays'];
 export const RIZ_TITRES = { fournisseurs: 'Fournisseurs', prix: 'Prix', produit: 'Produit', transport: 'Transport', pays: 'Pays' };
 export const defaultRizDoc = () => ({ sectors: {} });
+// Onglet Marque (demande de Walid du 21/12/2026) : créer et déposer sa marque de riz,
+// rangé en 6 secteurs dans l'ordre où l'on avance.
+export const MARQUE_SECTEURS = ['etapes', 'nom', 'depot', 'emballage', 'societe', 'budget'];
+export const MARQUE_TITRES = { etapes: 'Étapes', nom: 'Nom et logo', depot: 'Dépôt', emballage: 'Sac et étiquette', societe: 'Société et papiers', budget: 'Budget' };
 
 export const AGENDA_KINDS = ['Prélèvement', 'Virement à faire', 'Entrée d’argent', 'Assemblée générale', 'Échéance / rendez-vous', 'Autre'];
 export const AGENDA_RECURRENCES = ['mensuel', 'annuel', 'ponctuel'];
@@ -1867,6 +1871,55 @@ export function createAgentTools({ db, dataDir, onAgentWrite = () => {}, onToolD
       },
     },
     {
+      name: 'lire_marque',
+      description:
+        'Lit l’onglet Marque (création et dépôt de la marque de riz de Walid) : le texte de chaque secteur (etapes, nom, depot, emballage, societe, budget), sa source et sa date. À lire avant de modifier un secteur, pour ne rien perdre.',
+      inputSchema: { type: 'object', properties: {} },
+      handler() {
+        const d = db.getDoc('marque');
+        const doc = d ? JSON.parse(d.value) : { sectors: {} };
+        return {
+          secteurs: MARQUE_SECTEURS.map((id) => {
+            const s = (doc.sectors || {})[id] || {};
+            return { secteur: id, titre: MARQUE_TITRES[id], contenu: s.content || '', source: s.source || '', mis_a_jour: s.updatedAt || '', par: s.updatedBy || '' };
+          }),
+        };
+      },
+    },
+    {
+      name: 'ecrire_marque',
+      description:
+        'Remplace le texte d’un secteur de l’onglet Marque (création et dépôt de la marque de riz de Walid). Secteurs, dans l’ordre : etapes (le chemin, où on en est, décisions à prendre), nom (nom, recherche d’antériorité, logo), depot (OAPI, France, Europe, coûts, délais), emballage (mentions obligatoires, langues, certificat de conformité, sacs, impression), societe (à quel nom déposer, société, mandataire, papiers), budget (coûts poste par poste avec source). Lis d’abord lire_marque : le contenu remplace tout le secteur. Texte en Markdown simple (titres ###, listes -, tableaux |, **gras**). Un chiffre calculé ou supposé s’écrit « hypothèse » ; jamais de chiffre inventé. Aucun dépôt ni aucune dépense sans l’accord de Walid. Jamais de mot de passe, clé, jeton ni donnée bancaire.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          secteur: { type: 'string', enum: MARQUE_SECTEURS },
+          contenu: { type: 'string', description: 'Texte complet du secteur (Markdown simple).' },
+          d_ou: { type: 'string', description: 'Source (ex. « site de l’OAPI, consulté le 21/12/2026 »).' },
+          projet: { type: 'string', description: 'Projet de l’agent qui écrit (facultatif, pour l’historique).' },
+        },
+        required: ['secteur', 'contenu', 'd_ou'],
+      },
+      handler(args) {
+        const id = oneOf(args.secteur, 'secteur', MARQUE_SECTEURS);
+        const content = text(args.contenu, 'contenu', { max: 30000 });
+        const source = text(args.d_ou, 'd_ou', { max: 300 });
+        if (/(api[_-]?key|mot de passe|password|token|IBAN)\s*[:=]/i.test(content)) throw new ToolError('Le texte semble contenir un secret ou une donnée bancaire : retire-le.');
+        const who = args.projet ? agentName(args) : 'agent';
+        return mutate(
+          'marque',
+          () => ({ sectors: {} }),
+          (doc) => {
+            doc.sectors = doc.sectors || {};
+            const before = doc.sectors[id];
+            doc.sectors[id] = { content, source, updatedAt: nowIso(), updatedBy: 'agent' };
+            return `Secteur « ${MARQUE_TITRES[id]} » ${before && before.content ? 'mis à jour' : 'rempli'} dans l’onglet Marque.`;
+          },
+          who,
+        );
+      },
+    },
+    {
       name: 'enregistrer_depense',
       description:
         'Note dans la page Argent une dépense RÉELLE du projet (abonnement, recharge, coût d’une API facturée : Google Cloud, Twilio…). Ce n’est qu’un relevé : tu n’engages jamais de dépense nouvelle sans l’accord de Walid. Donne toujours la source. Un abonnement déjà connu (même nom, même projet) est mis à jour au lieu d’être dupliqué. Un montant calculé et non lu sur une facture : estimation:true. Le coût affiché d’une session Claude n’est PAS une dépense (il est dans l’abonnement).',
@@ -1989,4 +2042,5 @@ export const CONNECTOR_INSTRUCTIONS = `Loop Agent est le tableau de bord des bou
 21. Suivi des charges : lire_projet → suivi_charges montre pour chaque copropriété les appels de fonds, les paiements de Walid, les frais ajoutés par le syndic (ou son avocat, son commissaire de justice) et les soldes qu’il annonce, mois par mois, et les alertes (soldes qui se contredisent, paiement non enregistré ou crédité pour un autre montant, frais sans justificatif, répétés ou en double, plus de paiement depuis longtemps). Chaque ligne lue sur un document du syndic ou un relevé se note avec enregistrer_charge (montant lu, source ; jamais inventé), une seule fois : mets à jour la ligne avec son id. Un frais n’est « justifié » qu’avec une pièce qui le fonde. Une alerte rouge se fait expliquer par le syndic : proposer_action avec le brouillon, Walid l’envoie lui-même ; un frais contesté va aussi dans Frais évitables.
 22. Prospection communauté : à la fin de chaque tour de prospection, enregistrer_prospection pour chaque réseau (et chaque texte testé) avec le TOTAL DU JOUR de chaque étape connue : MP envoyés, réponses, positives, lien envoyé, clics sur le lien, payants. Une étape inconnue ne se donne pas (elle s’affiche « ? »), jamais 0 par défaut. lire_projet → prospection montre la semaine en cours et la précédente : cherche l’étape où la personne décroche.
 23. Export riz : l’onglet Export riz (sous Argent) regroupe tout le projet riz Asie → Cameroun / Gabon en 5 secteurs : fournisseurs, prix, produit, transport, pays. Quand tu apprends une info riz (réponse d’usine, prix, fret, taxe), lis lire_export_riz puis réécris le secteur concerné avec ecrire_export_riz, avec la source.
+24. Marque : l’onglet Marque (sous Export riz) regroupe la création et le dépôt de la marque de riz de Walid en 6 secteurs : etapes, nom, depot, emballage, societe, budget. Quand tu apprends une info sur la marque (devis de mandataire, réponse d’usine sur la marque blanche ou les sacs, taxe OAPI, règle d’étiquetage), lis lire_marque puis réécris le secteur concerné avec ecrire_marque, avec la source. Aucun dépôt ni aucune dépense sans l’accord écrit de Walid.
 Jamais de mot de passe, de clé ni de jeton dans ce que tu écris.`;

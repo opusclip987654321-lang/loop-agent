@@ -151,9 +151,9 @@ export const PROJECTS = [
 const IDS = new Set(PROJECTS.map((p) => p.id));
 
 // Clés de documents acceptées : un document par projet, plus la page Argent
-// et l'onglet Export riz (demande de Walid du 20/12/2026).
+// l'onglet Export riz (demande de Walid du 20/12/2026) et l'onglet Marque (21/12/2026).
 export function isValidDocKey(key) {
-  if (key === 'money' || key === 'export-riz') return true;
+  if (key === 'money' || key === 'export-riz' || key === 'marque') return true;
   const m = /^project:([a-z0-9-]+)$/.exec(key);
   return !!m && IDS.has(m[1]);
 }
